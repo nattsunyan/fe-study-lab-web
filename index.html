@@ -255,6 +255,26 @@ body.expand #inkPanel{min-height:100%}
 @media(max-height:700px){#inkPanel>.cap{position:relative}}
 
 
+
+dialog.work.marks{width:100%;height:100dvh;max-width:100%;max-height:100dvh;margin:0;border:0;border-radius:0;overflow:hidden;padding-top:env(safe-area-inset-top)}
+dialog.work.marks[open]{display:flex;flex-direction:column}
+.marks>.inside{padding:0;display:flex;flex-direction:column;gap:0;min-height:0;flex:1}
+.marks .cap{padding-block:5px}
+.marks #markTools{overflow:auto;max-height:40dvh;flex:none}
+#markSettings{background:#11172c;display:flex;justify-content:center;align-items:center;gap:6px;padding:5px;flex-wrap:wrap}
+#markSettings button{font-size:.81rem;padding:5px 9px}
+#markScroll{flex:1;overflow:auto;padding:12px 0 calc(24px + env(safe-area-inset-bottom));background:var(--bg);overscroll-behavior:contain}
+#markPaper{margin:auto;display:grid;gap:10px}
+.markBlock{position:relative;line-height:0;border-radius:12px;overflow:hidden}
+.markBlock canvas{width:100%;display:block}
+.markBlock .inkLayer{position:absolute;inset:0;height:100%}
+.marks.reading .inkLayer{pointer-events:none}
+.marks.reading #markTools{display:none}
+.marks.conceal .inkLayer{visibility:hidden}
+.work .toolNote{padding:3px 12px;text-align:center;font-size:.79rem;color:var(--dim)}
+@media(max-height:500px){.work .toolNote{display:none}.marks .cap h2{font-size:.94rem}.marks .cap{padding-block:0}}
+
+
 </style></head>
 <body>
 <div id="notice" role="alert"></div>
@@ -593,7 +613,7 @@ document.addEventListener('change',e=>{
 document.addEventListener('input',e=>{if(e.target.id==='memo'){db.notes[screen.split('/')[1]]=e.target.value;save()}});
 window.addEventListener('popstate',()=>{screen=location.hash.slice(1)||'home';render()});
 window.Desk=(()=>{
-const phase=3;
+const phase=4;
 const api={}, doc=document, el=(tag,cls='')=>{let e=doc.createElement(tag);e.className=cls;return e};
 const modal=el('dialog','work'),signal=el('div');
 signal.id='signal';signal.setAttribute('role','status');doc.body.append(modal,signal);
@@ -1158,6 +1178,92 @@ onAsk.push(async c=>{
 });
 window.addEventListener('pagehide',()=>surfaces.forEach(x=>x.finish()));
 doc.addEventListener('visibilitychange',()=>{if(doc.hidden)surfaces.forEach(x=>x.finish())});
+
+const markOpen=el('button');
+markOpen.id='markOpen';markOpen.innerHTML=icon('pen')+'書き込み';kit.append(markOpen);
+onMount.push(c=>{markOpen.hidden=!!c.exam;layout()});
+function wrapText(text,limit){
+ let result=[];
+ for(let p of String(text).replaceAll('\t','    ').split('\n')){
+  let line='',len=0;
+  for(let c of p){
+   let w=c.charCodeAt(0)<128?1:2;
+   if(len+w>limit){result.push(line);line='';len=0}
+   line+=c;len+=w
+  }
+  result.push(line)
+ }
+ return result
+}
+const markWidth=550;
+function markBlock(parent,text,style){
+ let holder=el('div','markBlock'),back=el('canvas'),front=el('canvas','inkLayer');
+ const code=style==='code',base=style==='prompt',lines=wrapText(text,code?51:44);
+ let h=Math.max(84,lines.length*31+44);
+ back.width=markWidth*2;back.height=h*2;
+ const g=back.getContext('2d');g.scale(2,2);g.fillStyle=code?'#e2eaf5':base?'#fbf8ee':'#f8faff';g.fillRect(0,0,markWidth,h);
+ g.fillStyle='#142040';g.font=code?'17px ui-monospace,monospace':'19px ui-monospace,monospace';
+ for(let i=0;i<lines.length;i++)g.fillText(lines[i],20,35+31*i,markWidth-40);
+ back.setAttribute('aria-label',text);front.setAttribute('aria-label','書き込み '+style);
+ holder.append(back,front);parent.append(holder);
+ return {back,front,h}
+}
+markOpen.onclick=async()=>{
+ if(!current||current.exam)return;
+ const c=current,t=epoch,k='mark/'+c.key,record=await getRecord(k);
+ if(epoch!==t||!current)return;
+ const {q,order}=c;
+ popup('問題に書き込み',`<div id="markTools" class="penbar"></div><div id="markSettings">
+ ${B('markMove','スクロール')}${B('markVisible','線を隠す')}${B('markMinus','−','soft','aria-label="縮小"')}${B('markPlus','＋','soft','aria-label="拡大"')}${B('markPNG','PNG','aux')}</div>
+ <div class="toolNote" id="markHelp">書き込み中は解答できません。閉じて解答します。</div><div id="markScroll"><div id="markPaper"></div></div>`);
+ modal.classList.add('marks');$('dismiss').textContent='問題に戻る';
+ const entries=[],paper=$('markPaper'),log=[],undone=[];
+ let scale=1,hidden=false,reading=false;
+ function zoom(){paper.style.width=`min(${scale*100}%,${scale*760}px)`}
+ zoom();$('markPlus').onclick=()=>{scale=Math.min(4,scale+.25);zoom()};$('markMinus').onclick=()=>{scale=Math.max(1,scale-.25);zoom()};
+ function create(id,text){
+  let block=markBlock(paper,text,id);let data=record[id]??={strokes:[]};
+  let ref=surface(block.front,data,markWidth,block.h,(stroke,op)=>{
+   if(op==='add'){log.push(ref);undone.length=0}storeRecord(k,record)
+  },'mark',2);
+  for(let x of ref.data.strokes)log.push(ref);
+  entries.push({...block,ref})
+ }
+ create('prompt',q.prompt);
+ if(q.code)create('code',q.code);
+ order.forEach((i,n)=>create('c'+i,letters[n]+'　'+q.choices[i]));
+ create('margin','余白\n\n\n\n\n\n');
+ function change(mode){
+  entries.forEach(b=>b.ref.finish());
+  if(mode==='Clear'){
+   if(!confirm('この問題の全ての書き込みを消去しますか？'))return;
+   for(let e of entries){e.ref.data.strokes.length=0;e.ref.refresh()}
+   log.length=undone.length=0;storeRecord(k,record);return
+  }
+  const from=mode==='Undo'?log:undone,to=mode==='Undo'?undone:log;
+  let v=from.pop();if(v){v.change(mode);to.push(v)}
+ }
+ penControls($('markTools'),'mark',change);
+ function show(){
+  modal.classList.toggle('conceal',hidden);modal.classList.toggle('reading',reading||hidden);
+  $('markMove').textContent=reading||hidden?'書き込む':'スクロール';$('markVisible').textContent=hidden?'線を表示':'線を隠す';
+  $('markHelp').textContent=reading||hidden?'閲覧中です。問題に戻ると解答できます。':'書き込み中は解答できません。閉じて解答します。'
+ }
+ $('markMove').onclick=()=>{reading=!(reading||hidden);hidden=false;show()};
+ $('markVisible').onclick=()=>{hidden=!hidden;show()};
+ $('markPNG').onclick=()=>{
+  let merged=el('canvas'),g=merged.getContext('2d');
+  merged.width=markWidth*2;merged.height=entries.reduce((h,b)=>h+b.back.height+12,0);
+  let y=0;g.fillStyle='#d7dce7';g.fillRect(0,0,merged.width,merged.height);
+  for(let {back,front,ref} of entries){ref.finish();g.drawImage(back,0,y);if(!hidden)g.drawImage(front,0,y);y+=back.height+12}
+  merged.toBlob(blob=>{if(blob)download(blob,'FE-question.png');$('markHelp').textContent=blob?'PNGの保存を開始しました。':'画像が大きすぎます。'},'image/png')
+ };
+ dialogCleanup=()=>{
+  entries.forEach(b=>b.ref.drop());penBars.splice(penBars.indexOf($('markTools')),1);
+  modal.classList.remove('marks','reading','conceal');paper.replaceChildren()
+ }
+};
+onReset.push(()=>{if(modal.open&&modal.classList.contains('marks'))closePanel()});
 
 
 return api})();
