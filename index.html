@@ -221,6 +221,40 @@ body.sheet.childSession #legacy{height:calc(40dvh - 120px)}
 @media(max-height:550px){#papers{max-height:66dvh}#tools{position:relative}body.session main .sticky{position:relative;top:0}}
 
 
+
+#inkPanel{padding-bottom:10px}
+#inkPanel .cap{gap:4px;flex-wrap:wrap}
+.work .compact{display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+.work .compact>button,.work .compact>select,.work .compact>label{flex:auto;width:auto}
+.work .compact button,.work .compact select{padding:6px 9px;font-size:.87rem;min-height:44px}
+.work .compact select{font-size:16px}
+.penbar{display:flex;gap:4px;padding:6px 8px;align-items:center;flex-wrap:wrap;background:#171e35}
+.penbar button{padding:5px 8px;font-size:.85rem;flex:auto}
+.penbar .toolpick{display:flex;gap:4px;flex:auto}
+.penbar input[type=range]{width:100%;min-height:40px;accent-color:var(--violet)}
+.work .penbar select{flex:1;min-width:82px;width:auto;min-height:44px}
+.work .lineWidth{flex:1;min-width:80px;display:flex;align-items:center;gap:4px}
+.work .lineWidth output{min-width:30px;font-size:.8rem;color:var(--dim)}
+.work .swatch{background-color:var(--sw);border-radius:50%;border:2px solid #8794b7;display:block;width:24px;height:24px;margin:auto}
+.penbar [data-col]{border:1px solid var(--edge);padding:0;flex:1}
+.penbar details{width:100%;background:#182038}
+.penbar summary{font-size:.87rem;color:#d5cef9;padding:9px 4px}
+.penbar .tick{font-size:.85rem}
+.paperScroll{margin:0 8px;max-height:52dvh;overflow:auto;border-radius:10px;background:#0e1427;overscroll-behavior:contain}
+.paperScroll canvas,.inkLayer{display:block;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:crosshair}
+.paperScroll canvas.onlyPen,.inkLayer.onlyPen{touch-action:pan-x pan-y pinch-zoom}
+.paperScroll canvas{background:#fffcf5;height:auto;width:100%;min-width:100%;max-width:none}
+body.expand #papers{inset:0;transform:none;max-height:none;width:100%;border-radius:0;overflow:auto;padding-top:env(safe-area-inset-top)}
+body.expand #papers .pane:not(#inkPanel){display:none}
+body.expand .paperScroll{max-height:calc(100dvh - 184px - env(safe-area-inset-top));margin:0 auto;width:min(100%,1000px)}
+body.expand{overflow:hidden}
+body.expand #inkPanel{min-height:100%}
+#inkPages{padding:5px 10px}
+#inkPages small{margin:0 auto}
+#exportImage{display:block;width:100%;max-height:52dvh;object-fit:contain;user-select:auto;-webkit-touch-callout:default}
+@media(max-height:700px){#inkPanel>.cap{position:relative}}
+
+
 </style></head>
 <body>
 <div id="notice" role="alert"></div>
@@ -559,7 +593,7 @@ document.addEventListener('change',e=>{
 document.addEventListener('input',e=>{if(e.target.id==='memo'){db.notes[screen.split('/')[1]]=e.target.value;save()}});
 window.addEventListener('popstate',()=>{screen=location.hash.slice(1)||'home';render()});
 window.Desk=(()=>{
-const phase=2;
+const phase=3;
 const api={}, doc=document, el=(tag,cls='')=>{let e=doc.createElement(tag);e.className=cls;return e};
 const modal=el('dialog','work'),signal=el('div');
 signal.id='signal';signal.setAttribute('role','status');doc.body.append(modal,signal);
@@ -936,6 +970,194 @@ $('calcToMemo').onclick=()=>{
 additions.push(c=>{let text=cache.get('q/'+c.key)?.text;return text?['思考メモ',text]:null});
 additions.push(c=>{let text=db.notes[c.q.v];return text?['動画の学習メモ',text]:null});
 
+
+const shades=[['黒','#1d2340'],['白','#ffffff'],['赤','#e73c55'],['青','#3476eb'],['緑','#159e6e'],['黄','#ffcc36']];
+const backgrounds=['白紙','罫線','方眼紙','ドット方眼'];
+const blank=()=>({strokes:[],paper:0,dark:false});
+const board=pane('ink','手書き','book',`<div class="cap compact"><strong>手書き</strong>${B('inkExpand','全画面') }${B('exportInk','PNG','aux')}${B('inkClose','閉じる','x')}</div>
+<div id="inkBar" class="penbar"></div>
+<div class="paperScroll"><canvas id="pad" aria-label="手書き用紙"></canvas></div>
+<div id="inkPages" class="compact">${B('prevPaper','前頁')}<small id="pageNo"></small>${B('nextPaper','次頁')}${B('morePaper','＋用紙')}</div>`,()=>true);
+let pen={mode:'ペン',color:0,size:3,force:true,only:false,...prefs.pen};
+const penBars=[],surfaces=new Set();
+function penControls(container,scope,handle,paper=false){
+ container.innerHTML=`<div class="toolpick">${['ペン','蛍光ペン','消しゴム'].map(k=>`<button class="soft" data-mode="${k}">${k}</button>`).join('')}</div>
+ ${B(scope+'Undo','↶','soft','aria-label="元に戻す"') }${B(scope+'Redo','↷','soft','aria-label="やり直す"')}
+ <details><summary>色・太さ・Pencil${paper?'・用紙':''}・消去</summary>
+ <div class="compact">${shades.map(([n,c],i)=>`<button data-col="${i}" aria-label="${n}"><span class="swatch" style="--sw:${c}"></span></button>`).join('')}</div>
+ <div class="compact"><label class="lineWidth">太さ<input type="range" min="1" max="24" data-size><output></output></label>${check(scope+'Force','筆圧')}</div>
+ <div class="compact">${check(scope+'Only','Pencil専用') }${B(scope+'Clear','全消去','x red')}</div>
+ ${paper?`<div class="compact"><select aria-label="用紙" id="paperType">${backgrounds.map((v,i)=>opt(i,v)).join('')}</select>${B('paperDark','明暗')}${B('zoomOut','−','soft','aria-label="縮小"') }${B('zoomIn','＋','soft','aria-label="拡大"')}</div>`:''}
+ <small>Pencil専用ではペンだけで描き、指でスクロールします。蛍光ペンは太さの4倍です。</small></details>`;
+ penBars.push(container);
+ const size=container.querySelector('[data-size]');size.oninput=()=>{pen.size=+size.value;syncPen()};
+ $(scope+'Force').onchange=e=>{pen.force=e.target.checked;syncPen()};
+ $(scope+'Only').onchange=e=>{pen.only=e.target.checked;syncPen()};
+ container.onclick=e=>{
+  const t=e.target.closest('button');if(!t)return;
+  if(t.dataset.mode){pen.mode=t.dataset.mode;if(pen.mode==='蛍光ペン'&&pen.color===0)pen.color=5;syncPen()}
+  if(t.hasAttribute('data-col')){pen.color=+t.dataset.col;syncPen()}
+  for(let name of ['Undo','Redo','Clear'])if(t.id===scope+name)handle(name)
+ };
+ syncPen(false)
+}
+function syncPen(save=true){
+ for(let box of penBars){
+  for(let b of box.querySelectorAll('[data-col],[data-mode]'))b.setAttribute('aria-pressed',String(b.dataset.mode===pen.mode||+b.dataset.col===pen.color));
+  box.querySelector('[data-size]').value=pen.size;box.querySelector('output').textContent=pen.size+'px';
+  box.querySelector('[id$=Force]').checked=pen.force;box.querySelector('[id$=Only]').checked=pen.only
+ }
+ surfaces.forEach(s=>s.canvas.classList.toggle('onlyPen',pen.only));
+ if(save)prefer('pen',pen)
+}
+function line(g,s,i=0){
+ const pts=s.points;
+ if(!pts.length)return;
+ g.save();g.strokeStyle=g.fillStyle=shades[s.color][1];g.lineCap=g.lineJoin='round';
+ if(s.tool==='消しゴム')g.globalCompositeOperation='destination-out';
+ if(s.tool==='蛍光ペン'){
+  g.globalAlpha=.35;g.lineWidth=s.width;
+  if(pts.length>1){g.beginPath();g.moveTo(pts[0][0],pts[0][1]);for(let p of pts.slice(1))g.lineTo(p[0],p[1]);g.stroke()}
+  else{g.beginPath();g.arc(pts[0][0],pts[0][1],s.width/2,0,Math.PI*2);g.fill()}
+ }else{
+  if(!i){g.beginPath();g.arc(pts[0][0],pts[0][1],pts[0][2]/2,0,Math.PI*2);g.fill()}
+  for(let k=Math.max(1,i);k<pts.length;k++){
+   let p=pts[k-1],q=pts[k];g.lineWidth=(p[2]+q[2])/2;
+   g.beginPath();g.moveTo(p[0],p[1]);g.lineTo(q[0],q[1]);g.stroke()
+  }
+ }
+ g.restore()
+}
+function repaint(canvas,strokes,w){
+ const g=canvas.getContext('2d');g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,canvas.width,canvas.height);
+ const z=canvas.width/w;g.scale(z,z);for(let s of strokes)line(g,s)
+}
+let lastStylus=-Infinity;
+function surface(canvas,data,w,h,save,scope,scale=Math.min(3,Math.max(2,devicePixelRatio))){
+ const ctrl=new AbortController(),{signal}=ctrl;
+ let activeId=null,stroke=null,frame=0,painted=0,redo=[];
+ const rect=()=>canvas.getBoundingClientRect();
+ canvas.width=Math.round(w*scale);canvas.height=Math.round(h*scale);
+ const g=canvas.getContext('2d');
+ function refresh(){repaint(canvas,data.strokes,w)}
+ function update(){
+  frame=0;if(!stroke)return;
+  if(stroke.tool==='蛍光ペン'){refresh();line(g,stroke)}
+  else line(g,stroke,painted);
+  painted=stroke.points.length
+ }
+ function append(e){
+  const r=rect();if(!r.width||!r.height)return;
+  for(const p of e.getCoalescedEvents?.().length?e.getCoalescedEvents():[e]){
+   const x=Math.min(w,Math.max(0,(p.clientX-r.left)*w/r.width)),y=Math.min(h,Math.max(0,(p.clientY-r.top)*h/r.height));
+   const last=stroke.points.at(-1);
+   if(last&&Math.hypot(x-last[0],y-last[1])<.4)continue;
+   let force=pen.force&&p.pointerType==='pen'&&p.pressure>0&&stroke.tool==='ペン'?(.36+1.32*p.pressure):1;
+   stroke.points.push([Math.round(x*10)/10,Math.round(y*10)/10,Math.round(stroke.width*force*100)/100])
+  }
+  if(!frame)frame=requestAnimationFrame(update)
+ }
+ function finish(){
+  if(!stroke)return;
+  cancelAnimationFrame(frame);update();let s=stroke;activeId=null;stroke=null;painted=0;
+  if(s.points.length){data.strokes.push(s);redo=[];save(s,'add')}
+ }
+ function change(kind){
+  finish();
+  if(kind==='Clear'){if(!data.strokes.length||!confirm('この書き込みを全て消去しますか？'))return;data.strokes.length=0;redo=[]}
+  if(kind==='Undo'){if(!data.strokes.length)return;redo.push(data.strokes.pop())}
+  if(kind==='Redo'){if(!redo.length)return;data.strokes.push(redo.pop())}
+  refresh();save(null,kind)
+ }
+ canvas.addEventListener('touchstart',e=>{if(!pen.only||[...e.changedTouches].some(t=>t.touchType==='stylus'))e.preventDefault()},{signal,passive:false});
+ canvas.addEventListener('pointerdown',e=>{
+  if(activeId!==null||e.button!==0)return;
+  if(e.pointerType!=='pen'&&(pen.only||e.pointerType==='touch'&&(performance.now()-lastStylus<500||e.width>45)))return;
+  if(e.pointerType==='pen')lastStylus=performance.now();
+  e.preventDefault();e.stopPropagation();activeId=e.pointerId;
+  try{canvas.setPointerCapture(activeId)}catch{}
+  stroke={tool:pen.mode,color:pen.color,width:pen.size*(pen.mode==='ペン'?1:pen.mode==='蛍光ペン'?4:6),points:[]};append(e)
+ },{signal});
+ canvas.addEventListener('pointermove',e=>{if(activeId===e.pointerId){e.preventDefault();append(e)}},{signal});
+ for(let type of ['pointerup','lostpointercapture','pointercancel'])canvas.addEventListener(type,e=>{
+  if(e.pointerId===activeId){if(e.pointerType==='pen')lastStylus=performance.now();if(type==='pointerup')append(e);finish()}
+ },{signal});
+ canvas.addEventListener('contextmenu',e=>e.preventDefault(),{signal});
+ const handle={canvas,data,scope,finish,change,refresh,drop(){finish();ctrl.abort();surfaces.delete(handle);canvas.width=canvas.height=1}};
+ surfaces.add(handle);refresh();syncPen(false);return handle
+}
+function backdrop(canvas,p,w=720){
+ const g=canvas.getContext('2d'),scale=canvas.width/w,h=canvas.height/scale;
+ g.save();g.scale(scale,scale);g.fillStyle=p.dark?'#182239':'#fffefa';g.fillRect(0,0,w,h);
+ g.fillStyle=g.strokeStyle=p.dark?'#475269':'#ced6e1';g.lineWidth=1;
+ if(p.paper===3)for(let x=20;x<w;x+=30)for(let y=20;y<h;y+=30){g.beginPath();g.arc(x,y,1.55,0,Math.PI*2);g.fill()}
+ if([1,2].includes(p.paper)){
+  g.beginPath();for(let y=30;y<h;y+=30){g.moveTo(0,y);g.lineTo(w,y)}
+  if(p.paper===2)for(let x=30;x<w;x+=30){g.moveTo(x,0);g.lineTo(x,h)}
+  g.stroke()
+ }
+ g.restore()
+}
+const inkKey=c=>'paper/'+c.key;
+let book=null,sheet=null,zoom=1,bookKey;
+function paintPaper(){
+ let p=book.pages[book.i],canvas=$('pad');
+ $('paperType').value=p.paper;
+ const grid=el('canvas');grid.width=720;grid.height=900;backdrop(grid,p);
+ canvas.style.backgroundImage='url('+grid.toDataURL()+')';canvas.style.backgroundSize='100% 100%';
+ $('pageNo').textContent=(book.i+1)+' / '+book.pages.length+'　'+Math.round(zoom*100)+'%';canvas.style.width=(zoom*100)+'%';
+ $('prevPaper').disabled=book.i===0;$('nextPaper').disabled=book.i===book.pages.length-1
+}
+function bookSave(){if(!current?.exam&&bookKey)storeRecord(bookKey,book)}
+function showSheet(){
+ sheet?.drop();sheet=surface($('pad'),book.pages[book.i],720,900,bookSave,'pad');paintPaper();
+ $('pad').parentElement.scrollTo(0,0)
+}
+async function getBook(c){
+ if(book&&bookKey===inkKey(c))return;
+ const t=epoch,k=inkKey(c);
+ let data=c.exam?(scratch.paper??={}):await getRecord(k);
+ if(t!==epoch||!current)return;
+ if(!data.pages){data.pages=[blank()];data.i=0}
+ book=data;bookKey=k;zoom=1;showSheet()
+}
+board.addEventListener('reveal',()=>{if(current)getBook(current)});
+penControls($('inkBar'),'pad',what=>sheet?.change(what),true);
+$('paperType').onchange=e=>{book.pages[book.i].paper=+e.target.value;paintPaper();bookSave()};
+$('paperDark').onclick=()=>{let p=book.pages[book.i];p.dark=!p.dark;paintPaper();bookSave()};
+$('zoomIn').onclick=()=>{zoom=Math.min(4,zoom+.25);paintPaper()};
+$('zoomOut').onclick=()=>{zoom=Math.max(1,zoom-.25);paintPaper()};
+function flipPaper(step){if(!book)return;sheet.finish();book.i=Math.max(0,Math.min(book.pages.length-1,book.i+step));showSheet();bookSave()}
+$('morePaper').onclick=()=>{if(!book)return;book.pages.push(blank());flipPaper(book.pages.length)};
+$('prevPaper').onclick=()=>flipPaper(-1);$('nextPaper').onclick=()=>flipPaper(1);
+function expandPad(yes){doc.body.classList.toggle('expand',yes);$('inkExpand').textContent=yes?'戻る':'全画面';panes.scrollTop=0}
+$('inkExpand').onclick=()=>expandPad(!doc.body.classList.contains('expand'));
+const oldInkClose=$('inkClose').onclick;
+$('inkClose').onclick=()=>{expandPad(false);oldInkClose()};
+layouts.push(()=>{if(board.hidden&&doc.body.classList.contains('expand'))expandPad(false)});
+onReset.push(()=>{expandPad(false);sheet?.drop();sheet=book=bookKey=null;$('pad').style.backgroundImage=''});
+function toPNG(p){
+ let c=el('canvas'),a=el('canvas');c.width=a.width=1440;c.height=a.height=1800;backdrop(c,p);repaint(a,p.strokes,720);c.getContext('2d').drawImage(a,0,0);a.width=1;
+ return new Promise((resolve,reject)=>c.toBlob(blob=>blob?resolve(blob):reject(Error('画像を作成できません')),'image/png'))
+}
+function download(blob,name){
+ const url=URL.createObjectURL(blob);let a=el('a');a.href=url;a.download=name;doc.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),90000)
+}
+async function imagePreview(p){
+ try{
+  const blob=await toPNG(p),name='FE-note.png',file=new File([blob],name,{type:'image/png'}),url=URL.createObjectURL(blob);
+  popup('手書きをPNGに保存',`<img id="exportImage" alt="書き出し画像"><div class="bar">${B('downloadPNG','PNGを保存','em')}${navigator.canShare?.({files:[file]})?B('sharePNG','共有…'):''}</div><small>画像を長押しして保存することもできます。ChatGPTには必要な画像だけをご自身で添付してください。</small>`);
+  $('exportImage').src=url;dialogCleanup=()=>URL.revokeObjectURL(url);$('downloadPNG').onclick=()=>download(blob,name);
+  if($('sharePNG'))$('sharePNG').onclick=async()=>{try{await navigator.share({files:[file]})}catch(e){if(e.name!=='AbortError')flash('共有できません。画像を保存してください。',true)}}
+ }catch{toast('画像を作成できませんでした。')}
+}
+$('exportInk').onclick=()=>{if(book){sheet?.finish();imagePreview(book.pages[book.i])}};
+onAsk.push(async c=>{
+ let data=await getRecord(inkKey(c));if(!modal.open||!$('attachments'))return;
+ data.pages?.forEach((p,i)=>{if(!p.strokes.length)return;let a=el('button','soft');a.textContent='手書き '+(i+1)+' 頁をPNG保存';a.onclick=async()=>{try{download(await toPNG(p),'FE-'+(i+1)+'.png');flash('保存した手書き画像はChatGPTに手動で添付してください。')}catch{flash('画像を保存できません。',true)}};$('attachments').append(a)})
+});
+window.addEventListener('pagehide',()=>surfaces.forEach(x=>x.finish()));
+doc.addEventListener('visibilitychange',()=>{if(doc.hidden)surfaces.forEach(x=>x.finish())});
 
 
 return api})();
