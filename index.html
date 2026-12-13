@@ -559,7 +559,7 @@ document.addEventListener('change',e=>{
 document.addEventListener('input',e=>{if(e.target.id==='memo'){db.notes[screen.split('/')[1]]=e.target.value;save()}});
 window.addEventListener('popstate',()=>{screen=location.hash.slice(1)||'home';render()});
 window.Desk=(()=>{
-const phase=1;
+const phase=2;
 const api={}, doc=document, el=(tag,cls='')=>{let e=doc.createElement(tag);e.className=cls;return e};
 const modal=el('dialog','work'),signal=el('div');
 signal.id='signal';signal.setAttribute('role','status');doc.body.append(modal,signal);
@@ -904,6 +904,37 @@ function paintCalc(){
 $('calcType').onchange=e=>{calc.kind=e.target.value;calc.out=null;calc.just=false;persist();paintCalc()};
 onData.push(c=>{calc=scratch.calc??={kind:normal,fields:{},expr:'',history:[]};paintCalc()});
 additions.push(c=>{const h=cache.get('q/'+c.key)?.calc?.history;return h?.length?['この問題の計算履歴',h.map(r=>r[2]+' → '+r[0]+'　'+r[1]).join('\n')]:null});
+
+
+const memoPane=pane('memo','メモ','pen',`<div class="cap"><h2>思考メモ</h2><small id="savedMemo"></small>${B('memoClose','閉じる','x')}</div>
+ <div class="pad"><textarea id="thought" rows="5" maxlength="30000" placeholder="途中式、解き方、疑問点をこの問題に記録…" aria-label="思考メモ"></textarea>
+ <div id="memoButtons" class="bar">${B('memoCopy','コピー')}${B('memoPaste','貼り付け')}${B('memoClear','全消去','x red')}</div></div>`);
+const thought=$('thought');
+function remember(){
+ scratch.text=thought.value;persist();
+ const id=identity;
+ $('savedMemo').textContent='保存中';
+ Promise.all([...writing]).then(()=>{if(id===identity)$('savedMemo').textContent=trouble.has(id)||!dbHandle?'未保存':'自動保存済み'})
+}
+thought.oninput=remember;
+onData.push(c=>{thought.value=c.exam?'':scratch.text||'';$('savedMemo').textContent=c.exam?'':'問題別に自動保存'});
+$('memoClear').onclick=()=>{if(thought.value&&confirm('この問題の思考メモを消去しますか？')){thought.value='';remember()}};
+$('memoCopy').onclick=async()=>toast(await copyText(thought.value,thought)?'メモをコピーしました。':'選択したメモを長押ししてコピーできます。');
+$('memoPaste').onclick=async()=>{
+ const t=epoch;
+ try{let s=await navigator.clipboard.readText();if(t!==epoch)return;if(thought.value.length+s.length>thought.maxLength)return toast('メモの文字数制限を超えます。');thought.setRangeText(s,thought.selectionStart,thought.selectionEnd,'end');remember()}
+ catch{thought.focus();toast('入力欄を長押しして貼り付けてください。')}
+};
+$('calcActions').insertAdjacentHTML('beforeend',B('calcToMemo','メモに追記','soft'));
+onData.push(c=>$('calcToMemo').hidden=!!c.exam);
+$('calcToMemo').onclick=()=>{
+ if(!calc.out||current?.exam)return;
+ let next=[thought.value,calc.out[2]+' → '+calc.out[0]].filter(Boolean).join('\n');
+ if(next.length>thought.maxLength)return toast('メモの文字数制限を超えます。');
+ thought.value=next;remember();if(memoPane.hidden)$('memoOpen').click();else panes.scrollTop=memoPane.offsetTop;toast('思考メモに追記しました。')
+};
+additions.push(c=>{let text=cache.get('q/'+c.key)?.text;return text?['思考メモ',text]:null});
+additions.push(c=>{let text=db.notes[c.q.v];return text?['動画の学習メモ',text]:null});
 
 
 
