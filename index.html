@@ -275,6 +275,44 @@ dialog.work.marks[open]{display:flex;flex-direction:column}
 @media(max-height:500px){.work .toolNote{display:none}.marks .cap h2{font-size:.94rem}.marks .cap{padding-block:0}}
 
 
+
+#splitControl{display:none}
+body.side #splitControl{display:flex;justify-content:center;align-items:center;gap:10px;min-height:46px;color:var(--dim);font-size:.85rem;background:#141b30;position:relative;padding:0 10px}
+#widthControl{accent-color:var(--violet);width:min(55%,320px);height:44px;margin:0}
+body.side:not(.expand) #papers{max-height:none;width:calc(100% - var(--left));left:var(--left);right:0;top:0;transform:none;border:0;border-left:1px solid var(--line);border-radius:0;padding:env(safe-area-inset-top) 10px env(safe-area-inset-bottom);box-shadow:none;gap:6px;overscroll-behavior:contain}
+body.side #tools,body.side #app,body.side #legacy,body.side .top{width:var(--left);margin-inline:0;max-width:none}
+body.side main#app{padding:0 clamp(14px,2.2vw,30px) 50px}
+body.side .top{padding-inline:16px}
+body.side .date{display:none}
+body.side.childSession #legacy{height:calc(100dvh - 126px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+body.side:not(.expand) .paperScroll{max-height:calc(100dvh - 260px)}
+body.side:not(.expand) .pane{border:1px solid var(--line);border-radius:16px;min-height:0;display:flex;flex-direction:column}
+body.side:not(.expand) .pane>.cap{flex:none;position:relative}
+body.side:not(.expand) #inkPanel{flex:1 0 282px;overflow:auto}
+body.side:not(.expand) #inkBar{flex:none}
+body.side:not(.expand) #inkPages{flex:none}
+body.side:not(.expand) .paperScroll{flex:1;min-height:135px}
+body.side:not(.expand) #memoPanel,body.side:not(.expand) #calcPanel{flex-shrink:0;max-height:60dvh}
+body.side:not(.expand) #memoPanel .pad,body.side:not(.expand) #calcPanel .pad{min-height:0;overflow-y:auto;overscroll-behavior:contain}
+body.side:not(.expand) #calcPanel .pad{gap:5px;padding:7px 10px}
+body.side:not(.expand) #memoPanel textarea{height:98px}
+body.side:not(.expand) #papers:has(#inkPanel:not([hidden])) #calcPanel{max-height:48dvh}
+body.side:not(.expand) #papers:has(#inkPanel:not([hidden])) #memoPanel{max-height:32dvh}
+body.vertical:not(.expand) #papers{width:100%;max-height:47dvh;left:0;transform:none}
+body.vertical:not(.expand) #papers:not([hidden]){height:47dvh}
+body.vertical:not(.expand) .paperScroll{max-height:calc(47dvh - 212px);min-height:170px}
+body.vertical.sheet #app{padding-bottom:50dvh}
+body.vertical.sheet .actions{bottom:47dvh}
+body.vertical.sheet.childSession #legacy{height:calc(53dvh - 140px)}
+body:not(.side) #papers{max-height:min(60dvh,var(--vh,100dvh))}
+body:not(.side).expand #papers{max-height:100dvh}
+#papers textarea,#papers input{scroll-margin:65px}
+.work .pad button,.work .compact button,#tools button{transition:background-color .14s}
+@media(max-width:680px){#tools .kit button{gap:3px;font-size:.84rem}#tools .kit .ico{width:15px;height:15px}}
+@media(max-width:379px){#tools .kit button{font-size:.8rem}}
+@media(max-height:550px){.sheet #papers{bottom:auto;top:calc(var(--over,0px) + 2px);height:calc(var(--vh,100dvh) - 5px);max-height:100dvh!important}}
+
+
 </style></head>
 <body>
 <div id="notice" role="alert"></div>
@@ -613,7 +651,7 @@ document.addEventListener('change',e=>{
 document.addEventListener('input',e=>{if(e.target.id==='memo'){db.notes[screen.split('/')[1]]=e.target.value;save()}});
 window.addEventListener('popstate',()=>{screen=location.hash.slice(1)||'home';render()});
 window.Desk=(()=>{
-const phase=4;
+const phase=5;
 const api={}, doc=document, el=(tag,cls='')=>{let e=doc.createElement(tag);e.className=cls;return e};
 const modal=el('dialog','work'),signal=el('div');
 signal.id='signal';signal.setAttribute('role','status');doc.body.append(modal,signal);
@@ -1264,6 +1302,48 @@ markOpen.onclick=async()=>{
  }
 };
 onReset.push(()=>{if(modal.open&&modal.classList.contains('marks'))closePanel()});
+
+panes.insertAdjacentHTML('afterbegin','<label id="splitControl">問題 <span id="widthValue"></span><input type="range" min="38" max="62" step="1" id="widthControl" aria-label="問題側の幅"> メモ</label>');
+function setWidth(){
+ const side=Math.min(62,Math.max(38,Number(prefs.width)||50));
+ $('widthControl').value=side;$('widthValue').textContent=side+'%';
+ doc.body.style.setProperty('--left',side+'%')
+}
+$('widthControl').oninput=e=>{prefer('width',+e.target.value);setWidth()};setWidth();
+const wide=()=>innerWidth>=960&&innerWidth>innerHeight&&innerHeight>=585;
+const tall=()=>innerWidth>=700&&innerHeight>=innerWidth;
+function position(){
+ doc.body.classList.toggle('side',!!current&&wide()&&!panes.hidden);
+ doc.body.classList.toggle('vertical',!!current&&tall())
+}
+layouts.push(position);
+function revealTablet(){
+ if(current&&(wide()||tall())&&panes.hidden){
+  board.hidden=false;layout();board.dispatchEvent(new Event('reveal'))
+ }
+}
+onData.push(()=>{revealTablet();position()});
+let sizing,wasTablet=wide()||tall();
+window.addEventListener('resize',()=>{
+ cancelAnimationFrame(sizing);sizing=requestAnimationFrame(()=>{
+  const tablet=wide()||tall();if(!wasTablet&&tablet)ready.then(revealTablet);wasTablet=tablet;position()
+ })
+});
+function keyboard(){
+ const vv=window.visualViewport;if(!vv)return;
+ doc.body.style.setProperty('--vh',vv.height+'px');
+ doc.body.style.setProperty('--over',vv.offsetTop+'px');
+ const edit=doc.activeElement?.matches('textarea,input:not([type="range"])')&&vv.scale===1;
+ const diff=edit?Math.max(0,innerHeight-vv.height-vv.offsetTop):0;
+ if(!wide()&&!doc.body.classList.contains('expand'))panes.style.bottom=diff?diff+'px':'';
+ else panes.style.bottom='';
+ modal.style.maxHeight=edit?Math.max(170,vv.height-12)+'px':'';
+ modal.style.bottom=edit&&innerWidth<=680?diff+'px':'';
+ if(edit)requestAnimationFrame(()=>doc.activeElement?.scrollIntoView({block:'nearest'}))
+}
+window.visualViewport?.addEventListener('resize',keyboard);
+doc.addEventListener('focusout',()=>setTimeout(keyboard,220));
+
 
 
 return api})();
