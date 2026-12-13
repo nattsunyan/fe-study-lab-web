@@ -313,6 +313,24 @@ body:not(.side).expand #papers{max-height:100dvh}
 @media(max-height:550px){.sheet #papers{bottom:auto;top:calc(var(--over,0px) + 2px);height:calc(var(--vh,100dvh) - 5px);max-height:100dvh!important}}
 
 
+
+.libraryEntry{margin-top:12px}
+.libraryEntry .tile{background:#2d2c5e;color:#c8baff}
+.work .noteRow{background:#202842;border:1px solid var(--edge);text-align:left;padding:13px;display:grid;gap:5px;justify-content:stretch}
+.noteRow .title{font-size:1rem}
+.noteRow span:not(.title){font-size:.85rem;line-height:1.6;color:var(--dim);font-weight:450}
+.noteRow .ex{white-space:pre-line;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.work .pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.work .pair>*{min-width:0}
+.work .paperThumb{display:block;width:100%;height:auto;min-width:100%}
+.work .noteCanvas{max-height:53dvh}
+.work .noteFoot{position:sticky;bottom:0;padding:8px 0 4px;background:#171e35f9;border-top:1px solid var(--edge)}
+.work #noteBody{min-height:170px}
+#noteTools{padding-inline:0}
+.work .drawer{border:1px solid var(--edge);border-radius:14px;padding:5px 10px}
+#shelfList{max-height:52dvh;overflow:auto}
+
+
 </style></head>
 <body>
 <div id="notice" role="alert"></div>
@@ -651,7 +669,7 @@ document.addEventListener('change',e=>{
 document.addEventListener('input',e=>{if(e.target.id==='memo'){db.notes[screen.split('/')[1]]=e.target.value;save()}});
 window.addEventListener('popstate',()=>{screen=location.hash.slice(1)||'home';render()});
 window.Desk=(()=>{
-const phase=5;
+const phase=6;
 const api={}, doc=document, el=(tag,cls='')=>{let e=doc.createElement(tag);e.className=cls;return e};
 const modal=el('dialog','work'),signal=el('div');
 signal.id='signal';signal.setAttribute('role','status');doc.body.append(modal,signal);
@@ -1343,6 +1361,123 @@ function keyboard(){
 }
 window.visualViewport?.addEventListener('resize',keyboard);
 doc.addEventListener('focusout',()=>setTimeout(keyboard,220));
+
+
+const categories=['問題別','動画別','分野別','自由記述','手書き','重要語句'];
+const subjects=[...new Set([...domains,...legacyPages.lab.split('const syllabusTopics=')[1].split('];')[0].slice(1).split(',').map(x=>x.trim().replaceAll('"',''))])];
+const cardKey=()=> 'note/'+(crypto.randomUUID?.()||Date.now()+'-'+Math.random().toString(36).slice(2));
+const clone=x=>JSON.parse(JSON.stringify(x));
+const stamp=time=>new Date(time).toLocaleString('ja-JP',{dateStyle:'short',timeStyle:'short'});
+async function rowsOf(prefix){
+ const d=await connect(),tx=d.transaction('records'),s=tx.objectStore('records'),range=IDBKeyRange.bound(prefix,prefix+'\uffff');
+ return Promise.all([request(s.getAllKeys(range)),request(s.getAll(range))]).then(([k,v])=>k.map((key,i)=>[key,v[i]]))
+}
+const librarySettings=[];
+function domainSelect(value,any){
+ return opt('',any?'全分野':'分野を指定しない')+[...new Set([...subjects,...(value?[value]:[])])].map(x=>opt(x,x,x===value)).join('')
+}
+let shelfFilter={query:'',domain:'',flag:'',sort:'updated'};
+async function shelf(){
+ if(current?.exam)return;
+ popup('学習ノート',`<div class="bar">${B('newCard','＋ 新しいノート','em')}${B('notesExport','書き出す')}</div>
+ <input type="search" id="searchCard" placeholder="キーワード・タグ・問題ID" aria-label="ノート検索">
+ <div class="pair"><select id="filterCard" aria-label="分野別">${domainSelect(shelfFilter.domain,true)}</select><select id="flagCard" aria-label="マーク">${opt('','全てのノート')+opt('fav','★ お気に入り')+opt('pin','重要')+categories.map(x=>opt(x,x)).join('')}</select></div>
+ <div class="spread"><small id="noteCount">読込中…</small><select id="sortCard" aria-label="順番" style="width:54%">${opt('updated','更新が新しい順')+opt('created','作成が新しい順')+opt('old','作成が古い順')+opt('title','タイトル順')}</select></div>
+ <div class="flow" id="shelfList"></div><div id="shelfExtra" class="flow"></div>`);
+ $('newCard').onclick=()=>editor();
+ $('searchCard').value=shelfFilter.query;$('flagCard').value=shelfFilter.flag;$('sortCard').value=shelfFilter.sort;
+ librarySettings.forEach(fn=>fn());
+ const target=$('shelfList');
+ let items=[];try{items=await rowsOf('note/')}catch{flash('ノートを読み込めません。端末の保存設定を確認してください。',true);return}
+ if(!target.isConnected)return;
+ function filter(){
+  const query=$('searchCard').value.trim().toLowerCase(),domain=$('filterCard').value,flag=$('flagCard').value,sort=$('sortCard').value;
+  shelfFilter={query,domain,flag,sort};
+  const filtered=items.filter(([k,v])=>(!domain||v.domain===domain)&&(!flag||v.kind===flag||flag==='pin'&&v.pin||flag==='fav'&&v.fav)&&[v.title,v.body,v.tags,v.domain,v.related,V.get(v.video)?.title].join(' ').toLowerCase().includes(query)).sort(([,a],[,b])=>sort==='title'?a.title.localeCompare(b.title,'ja'):sort==='old'?a.created-b.created:b[sort]-a[sort]);
+  $('noteCount').textContent=filtered.length+' / '+items.length+' 件';
+  target.replaceChildren();
+  if(!filtered.length)target.innerHTML='<p class="muted">'+(items.length?'条件に合うノートがありません。':'問題の思考メモや、理解できた説明を残しましょう。')+'</p>';
+  for(let [k,n] of filtered){
+   let row=el('button','noteRow');
+   row.innerHTML=`<span class="title">${n.fav?'★ ':''}${n.pin?'【重要】':''}${esc(n.title)}</span><span>${esc([n.domain,n.kind,stamp(n.updated)].filter(Boolean).join(' · '))}</span><span class="ex">${esc(n.body.slice(0,160))}</span><small>${esc(n.tags)}${n.pages?.length?'　手書き '+n.pages.length+'枚':''}</small>`;
+   row.onclick=()=>editor(k,n);target.append(row)
+  }
+ }
+ for(let id of ['searchCard','flagCard','sortCard','filterCard'])$(id).oninput=filter;
+ $('notesExport').onclick=()=>exportNotes(items.map(([,n])=>n));filter()
+}
+function exportNotes(items){
+ if(!items.length)return flash('保存したノートがありません。',true);
+ const txt=(n,md)=>[(md?'## ':'')+n.title,[n.domain,n.kind,n.related,V.get(n.video)?.title,n.tags,n.pin?'重要':'',n.fav?'★':''].filter(Boolean).join(' / '),stamp(n.updated),'',n.body].join('\n');
+ popup('ノートの書き出し',`<small>${items.length}件を端末に保存します。テキストとMarkdownは文章のみ、JSONは手書きの線も含みます。</small>
+ ${B('asText','テキスト（.txt）')+B('asMD','Markdown（.md）')+B('asJSON','JSON（手書きデータ付き）')}<div class="flow" id="pngList"></div>${B('toList','一覧へ','aux')}`);
+ for(let [id,ext] of [['asText','txt'],['asMD','md'],['asJSON','json']])$(id).onclick=()=>{
+  let body=ext==='json'?JSON.stringify({type:'FE-notes',version:1,items}):items.map(x=>txt(x,ext==='md')).join('\n\n---\n\n');
+  download(new Blob([body],{type:ext==='json'?'application/json':'text/plain;charset=utf-8'}),'FE-notes.'+ext)
+ };
+ if(items.length===1)items[0].pages?.forEach((p,i)=>{
+  let b=el('button','soft');b.textContent='手書き '+(i+1)+' 頁をPNGに保存';b.onclick=()=>imagePreview(p);$('pngList').append(b)
+ });
+ $('toList').onclick=shelf
+}
+async function editor(id=cardKey(),existing=null,c=null){
+ if(current?.exam)return;
+ const mark=epoch,d=c?await getRecord('q/'+c.key):{},hand=c?await getRecord(inkKey(c)):null;
+ if(mark!==epoch)return;
+ const n=existing?clone(existing):{created:Date.now(),title:c?.q.topic||'',body:d.text||'',related:c?.key||'',tags:'',domain:c?.q.domain||'',kind:c?'問題別':'自由記述',video:c?.q.v||'',pages:[],pin:false,fav:false};
+ let dirty=!!c,index=0,notePen=null,has=hand?.pages?.some(p=>p.strokes.length);
+ popup('学習ノートを編集',`<small>${existing?'作成 '+stamp(n.created)+' ・ 更新 '+stamp(n.updated):'演習中の思考メモとは別に保存します。'}</small>
+ <label>タイトル<input id="noteTitle" maxlength="160" value="${esc(n.title)}" placeholder="例　なぜホスト数から2を引くのか"></label>
+ <label>本文<textarea id="noteBody" maxlength="100000" placeholder="考えたことや、ChatGPTの説明を貼り付ける">${esc(n.body)}</textarea></label>
+ <div class="pair"><select id="noteKind" aria-label="種類">${categories.map(k=>opt(k,k,n.kind===k)).join('')}</select><select id="noteDomain" aria-label="分野">${domainSelect(n.domain,false)}</select></div>
+ <select id="noteVideo" aria-label="関連動画">${opt('','動画を指定しない')+videos.map(v=>opt(v.id,v.domain+' '+v.n+' '+v.title,n.video===v.id)).join('')}</select>
+ <label>関連問題ID<input id="related" value="${esc(n.related)}" maxlength="100"></label>
+ <label>タグ<input id="noteTags" value="${esc(n.tags)}" placeholder="空白やカンマで区切る" maxlength="500"></label>
+ <div class="pair">${check('isPin','重要')+check('isFav','★ お気に入り')}</div>
+ <div class="bar">${B('newPen','＋ 手書き') }${has?B('copyPen','演習の用紙を複製'):''}</div>
+ <section id="notePaper" hidden><div id="noteTools" class="penbar"></div><div class="paperScroll noteCanvas"><canvas id="noteDraw" aria-label="長期ノートの用紙"></canvas></div><div class="compact">${B('nPrev','前頁')}<small id="nIndex"></small>${B('nNext','次頁')+B('removePen','頁を削除','x red')}</div></section>
+ <div class="bar">${existing?B('exportOne','書き出す')+B('deleteNote','削除','x red'):''}${B('backList','一覧へ')}</div>
+ <div class="bar noteFoot">${B('saveNote','ノートを保存','em')}</div>`);
+ $('isPin').checked=n.pin;$('isFav').checked=n.fav;
+ const finish=()=>{notePen?.finish()};
+ function drawNote(){
+  notePen?.drop();notePen=null;$('notePaper').hidden=!n.pages.length;if(!n.pages.length)return;
+  const p=n.pages[index],cv=$('noteDraw');let grid=el('canvas');grid.width=720;grid.height=900;backdrop(grid,p);
+  cv.style.background='url('+grid.toDataURL()+') center/100% 100%';
+  notePen=surface(cv,p,720,900,()=>dirty=true,'note');
+  $('nIndex').textContent=(index+1)+' / '+n.pages.length;$('nPrev').disabled=!index;$('nNext').disabled=index===n.pages.length-1
+ }
+ const controls=$('noteTools');
+ penControls(controls,'note',k=>notePen?.change(k));drawNote();
+ modal.oninput=()=>dirty=true;
+ dialogCleanup=()=>{notePen?.drop();penBars.splice(penBars.indexOf(controls),1);modal.oninput=null};
+ function addPages(pages){finish();index=n.pages.length;n.pages.push(...pages);dirty=true;drawNote();controls.scrollIntoView({block:'center'})}
+ $('newPen').onclick=()=>addPages([blank()]);
+ if(has)$('copyPen').onclick=()=>{addPages(clone(hand.pages));$('copyPen').disabled=true};
+ $('nPrev').onclick=()=>{finish();index--;drawNote()};$('nNext').onclick=()=>{finish();index++;drawNote()};
+ $('removePen').onclick=()=>{if(confirm('この用紙を削除しますか？')){finish();n.pages.splice(index,1);index=Math.max(0,index-1);dirty=true;drawNote()}};
+ $('noteVideo').onchange=e=>{const v=V.get(e.target.value);if(v)$('noteDomain').value=v.domain};
+ const leave=()=>!dirty||confirm('保存していないノートの変更を破棄しますか？');
+ $('dismiss').onclick=()=>{if(leave())closePanel()};$('backList').onclick=()=>{if(leave())shelf()};
+ if(existing){
+  $('deleteNote').onclick=async()=>{if(!confirm('この学習ノートを削除しますか？'))return;try{await commit(await connect(),s=>s.delete(id));cache.delete(id);shelf()}catch{flash('削除できませんでした。',true)}};
+  $('exportOne').onclick=()=>{if(dirty)return flash('変更を保存してから書き出してください。',true);exportNotes([n])}
+ }
+ $('saveNote').onclick=async()=>{
+  finish();let title=$('noteTitle').value.trim();if(!title){$('noteTitle').focus();$('noteTitle').placeholder='タイトルを入力してください';return}
+  Object.assign(n,{title,body:$('noteBody').value,video:$('noteVideo').value,related:$('related').value.trim(),tags:$('noteTags').value,domain:$('noteDomain').value,kind:$('noteKind').value,pin:$('isPin').checked,fav:$('isFav').checked,updated:Date.now()});
+  try{await commit(await connect(),s=>s.put(n,id));cache.delete(id);shelfFilter={query:'',domain:'',flag:'',sort:'updated'};closePanel();toast('学習ノートに保存しました。')}catch{flash('保存できません。空き容量を確認してください。',true)}
+ }
+}
+$('memoButtons').insertAdjacentHTML('afterend','<div class="bar">'+B('memoToNote','ノートに保存','aux')+B('openNotes','ノート一覧')+'</div>');
+$('memoToNote').onclick=()=>editor(undefined,null,current);$('openNotes').onclick=shelf;
+afterMount.push(p=>{
+ if(p!=='home'&&p!=='records')return;
+ let target=p==='home'?$('app').querySelector('.train'):$('app').querySelector('.xp');
+ const entry=el('div','libraryEntry');entry.innerHTML=`<button id="library" class="row"><span class="tile">${icon('book')}</span><span class="label"><strong>学習ノート</strong><small>考え方・手書き・重要語句</small></span>${icon('next')}</button>`;
+ if(p==='home')target.before(entry);else target.after(entry);
+ $('library').onclick=shelf;
+});
 
 
 
